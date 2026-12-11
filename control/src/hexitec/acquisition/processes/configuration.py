@@ -28,9 +28,7 @@ class Configuration():
 
         # Get system to a known state on start
         # Hardware is not always available so default to software
-        self.device = "software"
-        using_hardware = False
-        icc_set(self.readout, "trigger/enable", using_hardware)
+        self.set_device("software")
 
         self.trigger_mode = icc_get(self.readout, "trigger/mode")
 
