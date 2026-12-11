@@ -12,6 +12,11 @@ export const tooltips = {
         <strong>Hardware Trigger.</strong> The detector is triggered by external hardware signals.
       </Tooltip>
     ),
+    hardware_unavailable: (
+      <Tooltip id="tooltip-hardware-unavailable">
+        <strong>Hardware Unavailable.</strong> Check the system configuration to change this under is_hardware_available.
+      </Tooltip>
+    ),
     software: (
       <Tooltip id="tooltip-software">
         <strong>Software Trigger.</strong> The detector is triggered through the alveo module.

@@ -58,6 +58,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
 
   const estimatedDataRate = acquisitionData?.config?.estimated_data_rate ?? 0;
   const rateTooHigh = estimatedDataRate > 12.5;
+  const hardwareAvailable = acquisitionData?.config?.trigger?.is_hardware_available ?? false;
   const framesPerTimeframe = acquisitionData?.config?.trigger?.frames_per_timeframe;
   const minimumFrames = minimumFramesPerTimeframe[acquisitionData?.config?.bin_mode ?? ''];
   const framesPerTimeframeTooLow = typeof framesPerTimeframe === 'number'
@@ -132,8 +133,16 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
             </Row>
             <Row className="mt-3">
               <ButtonGroup>
-                {triggerModeRadios.map((radio, idx) => (
-                  <AppOverlayTrigger key={`triggerRadios-${idx}`} placement="top" overlay={radio.value === 'hardware' ? tooltips.acquisition.hardware : tooltips.acquisition.software}>
+                {triggerModeRadios.map((radio, idx) => {
+                  const hardwareUnavailable = radio.value === 'hardware' && !hardwareAvailable;
+                  let overlay = tooltips.acquisition.software;
+                  if (radio.value === 'hardware') {
+                    overlay = hardwareUnavailable
+                      ? tooltips.acquisition.hardware_unavailable
+                      : tooltips.acquisition.hardware;
+                  }
+
+                  const button = (
                     <EndpointButton
                       endpoint={acquisitionEndpoint}
                       fullpath="config/trigger/device"
@@ -146,11 +155,27 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                       variant='outline-primary'
                       active={triggerModeValue === radio.value}
                       aria-pressed={triggerModeValue === radio.value}
+                      disabled={hardwareUnavailable}
+                      style={!hardwareAvailable
+                        ? { flex: '1 1 0%', pointerEvents: hardwareUnavailable ? 'none' : undefined }
+                        : undefined}
                     >
                       {radio.name}
                     </EndpointButton>
-                  </AppOverlayTrigger>
-                ))}
+                  );
+
+                  return (
+                    <AppOverlayTrigger
+                      key={`triggerRadios-${idx}`}
+                      placement="top"
+                      overlay={overlay}
+                    >
+                      {hardwareUnavailable
+                        ? <span className="btn-group" style={{ flex: '1 1 0%' }} tabIndex={0}>{button}</span>
+                        : button}
+                    </AppOverlayTrigger>
+                  );
+                })}
               </ButtonGroup>
             </Row>
             <Row>
@@ -169,7 +194,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                       variant='outline-secondary'
                       active={adTriggerModeValue === radio.value}
                       aria-pressed={adTriggerModeValue === radio.value}
-                      disabled={triggerModeValue==='software'}
+                      disabled={!hardwareAvailable || triggerModeValue==='software'}
                     >
                       {radio.name}
                     </EndpointButton>

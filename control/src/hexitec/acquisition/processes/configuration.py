@@ -7,8 +7,9 @@ import typing
 
 import logging
 class Configuration():
-    def __init__(self, adapters, munir_subsystem, AcquisitionError):
+    def __init__(self, adapters, munir_subsystem, AcquisitionError, is_hardware_available=False):
         self.munir_subsystem = munir_subsystem
+        self.is_hardware_available = is_hardware_available
 
         self.bin_mode = "histogram_1024"
 
@@ -23,12 +24,11 @@ class Configuration():
 
         self.AcquisitionError = AcquisitionError
 
-        self.device_options = ["software", "hardware"]
+        self.device_options = ["software", "hardware"] if is_hardware_available else ["software"]
 
         # Get system to a known state on start
-        # icc_get are safe here as this is part of acquisition adapter's initialize
-        using_hardware = icc_get(self.readout, "trigger/enable")
-        self.device = "hardware" if using_hardware else "software"
+        # Hardware is not always available so default to software
+        self.set_device("software")
 
         self.trigger_mode = icc_get(self.readout, "trigger/mode")
 
@@ -59,6 +59,7 @@ class Configuration():
             'trigger': {
                 'device': (lambda: self.device, self.set_device,
                            {'allowed_values': self.device_options}),
+                'is_hardware_available': (lambda: self.is_hardware_available, None),
                 'trigger_mode': (lambda: self.trigger_mode, self.change_trigger_mode, 
                                  {'allowed_values': ["burst mode", "step scan", "continuous mode"]}),
                 'frames_per_timeframe': (lambda: self.frames_per_timeframe, self.set_frames_per_timeframe,
@@ -154,17 +155,23 @@ class Configuration():
         :param device: string representing the trigger device, either 'software' or 'hardware'
         """
         device = device.lower()
-        if device in self.device_options:
-            trigger_enable = False if device=="software" else True
-            icc_set(self.readout, "trigger/enable", trigger_enable)
-            icc_set(self.histogrammer, "acquisition/mode", device)
+        if device not in self.device_options:
+            if device == "hardware" and not self.is_hardware_available:
+                logging.error("Hardware triggering is not available.")
+            logging.error(f"Unknown trigger device: {device}")
 
+        trigger_enable = device == "hardware"
+        icc_set(self.readout, "trigger/enable", trigger_enable)
+        icc_set(self.histogrammer, "acquisition/mode", device)
         self.device = device
 
     def change_trigger_mode(self, mode: str):
         """Set the trigger mode, used for hardware triggering.
         :param mode: string representing the trigger mode, either 'burst mode', 'step scan', or 'continuous mode'
         """
+        if not self.is_hardware_available:
+            logging.error(f"Hardware trigger modes are not avaialble.")
+
         self.trigger_mode = mode
         icc_set(self.readout, "trigger/mode", mode)
 

@@ -40,6 +40,7 @@ class AcquisitionController(BaseController):
 
         self.options = options
 
+        self.is_hardware_available = bool(int(options.get('is_hardware_available', 0)))
         self.bin_mode = options.get('default_bin_mode', 'histogram_1024')
         self.munir_subsystem = options.get('munir_subsystem', 'hexitec_mhz')
 
@@ -92,7 +93,9 @@ class AcquisitionController(BaseController):
             icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/file_name", default_filename)
 
             # Provide adapters to sub-processess
-            self.configuration = Configuration(adapters, self.munir_subsystem, AcquisitionError)
+            self.configuration = Configuration(
+                adapters, self.munir_subsystem, AcquisitionError, self.is_hardware_available
+            )
             self.state = State(adapters, self.munir_subsystem, AcquisitionError, default_filepath, default_filename)
 
             self.state._register_configuration(configuration=self.configuration)

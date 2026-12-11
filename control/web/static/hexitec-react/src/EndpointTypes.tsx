@@ -361,6 +361,7 @@ export interface AcquisitionTypes extends ParamNode{
     config_edit_mode: boolean;
     trigger: {
       device: string;
+      is_hardware_available: boolean;
       frames_per_timeframe: number;
       number_of_timeframes: number;
       timeframes_per_trigger: number;
