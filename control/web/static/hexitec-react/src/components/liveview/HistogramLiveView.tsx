@@ -1,4 +1,4 @@
-import { EndpointButton, EndpointInput, EndpointCheckbox, EndpointSelect, TitleCard, useAdapterEndpoint, type ParamNode } from '@dssg/odin-react';
+import { EndpointButton, EndpointInput, EndpointCheckbox, EndpointSelect, TitleCard, useAdapterEndpoint, type ParamNode, EndpointRangeInput } from '@dssg/odin-react';
 import { Col, Container, Form, Row } from 'react-bootstrap';
 import { AppOverlayTrigger } from '../../tooltipcontext';
 import FloatingLabel from 'react-bootstrap/FloatingLabel';
@@ -165,13 +165,17 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
             disabled={isPreviewing}
           />
         </Col>
-        <Col xs={3}>
-          <FloatingLabel label="Frames per hist (for preview)">
-            <EndpointInput
-              endpoint={acquisitionEndpoint}
-              fullpath="state/preview/frames_per_hist"
-            />
-          </FloatingLabel>
+        <Col>
+          <EndpointRangeInput
+            endpoint={acquisitionEndpoint}
+            title="Preview frames per timeframe"
+            fullpath="state/preview/frames_per_hist"
+            ranges={{ "x1": 1, "x1,000": 1_000, "x1,000,000": 1_000_000, "x1,000,000,000": 1_000_000_000 }}
+            defaultRange="x1"
+            min={1}
+            max={2 ** 32 - 1}
+            step={1}
+          />
         </Col>
       </Row>
     }>
