@@ -40,7 +40,7 @@ class AcquisitionController(BaseController):
 
         self.options = options
 
-        self.is_hardware_available = bool(options.get('is_hardware_available', 0))
+        self.is_hardware_available = bool(int(options.get('is_hardware_available', 0)))
         self.bin_mode = options.get('default_bin_mode', 'histogram_1024')
         self.munir_subsystem = options.get('munir_subsystem', 'hexitec_mhz')
 
