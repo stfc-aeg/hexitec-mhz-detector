@@ -33,11 +33,15 @@ class State():
 
         self.freerun = False
 
-        self.frame_target = 1
+        self.timeframe_target = 1
         self.acquisition_progress_task_enable = False
         self.acquisition_progress_task_interval = 0.5
-        self.acquisition_progress = 0.0
-        self.frames_written = 0
+        self.acquisition_timeframe_progress = 0.0
+        self.timeframes_written = 0
+
+        self.acquisition_frame_progress = 0.0
+        self.acquisition_frame_count = 0
+        self.total_acquisition_frame_target = 1
 
         self.enable_single_frame_preview = False
         self.single_frame_preview_progress_enable = False
@@ -68,8 +72,10 @@ class State():
                 'freerun': (lambda: self.freerun, self.toggle_freerun),
                 'progress_task': {
                     'interval': (lambda: self.acquisition_progress_task_interval, self.set_progress_task_interval),
-                    'progress': (lambda: self.acquisition_progress, None),
-                    'frames_written': (lambda: self.frames_written, None)
+                    'timeframe_progress': (lambda: self.acquisition_timeframe_progress, None),
+                    'timeframes_written': (lambda: self.timeframes_written, None),
+                    'frame_progress': (lambda: self.acquisition_frame_progress, None),
+                    'frame_count': (lambda: self.acquisition_frame_count, None)
                 },
                 'file_name': (lambda: self.file_name, self.set_file_name),
                 'file_path': (lambda: self.file_path, self.set_file_path),
@@ -250,12 +256,12 @@ class State():
             icc_set(self.histogrammer, "acquisition/mode", self.configuration.device)
 
         if self.freerun:
-            self.frame_target = 0
+            self.timeframe_target = 0
         else:
-            self.frame_target = self.configuration.number_of_timeframes * self.configuration.number_of_files
+            self.timeframe_target = self.configuration.number_of_timeframes * self.configuration.number_of_files
 
         self.is_acquiring = True
-        self.acquisition_progress = 0
+        self.acquisition_timeframe_progress = 0
 
         if self.is_previewing:
             self.toggle_preview(False)
@@ -315,8 +321,12 @@ class State():
             raise self.AcquisitionError(f"Could not configure HDF file splitting: {response}")
 
         # Targets
-        icc_set(self.histogrammer, "acquisition/num_histograms", self.frame_target)
-        icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/num_frames", self.frame_target)
+        icc_set(self.histogrammer, "acquisition/num_histograms", self.timeframe_target)
+        icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/num_frames", self.timeframe_target)
+
+        # Initial frame count for progress tracking
+        self.initial_frame_count = icc_get(self.readout, "status/frame_number")
+        self.total_acquisition_frame_target = self.configuration.frames_per_timeframe * self.timeframe_target
 
         # Start listening for data
         icc_set(self.munir, "execute", {self.munir_subsystem: True})
@@ -346,18 +356,24 @@ class State():
     @run_on_executor
     def acquisition_progress_task(self):
         while self.acquisition_progress_task_enable:
-            munir_status = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
-            frames_received = munir_status[0].get("hdf", {}).get("frames_written", 0)
+            # Frame count progress
+            frame_count = icc_get(self.readout, "status/frame_number")
+            self.acquisition_frame_count = frame_count - self.initial_frame_count
+            self.acquisition_frame_progress = min(round((self.acquisition_frame_count / self.total_acquisition_frame_target) * 100, 2), 100)
 
-            self.frames_written = frames_received
+            # Timeframe progress
+            munir_status = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
+            timeframes_received = munir_status[0].get("hdf", {}).get("frames_written", 0)
+
+            self.timeframes_written = timeframes_received
 
             # For endless acquisitions, does not matter if acquisition progress ever changes
-            if self.frame_target > 0:
-                self.acquisition_progress = round((frames_received / self.frame_target) * 100, 2)
+            if self.timeframe_target > 0:
+                self.acquisition_timeframe_progress = round((self.timeframes_written / self.timeframe_target) * 100, 2)
             else:
-                self.acquisition_progress = 0
+                self.acquisition_timeframe_progress = 0
 
-            if self.acquisition_progress >= 100:
+            if self.acquisition_timeframe_progress >= 100:
                 # Force a wait of ~1 frame's worth of time to ensure synchronicity
                 wait = self.configuration.frames_per_timeframe / 1_000_000
                 wait = 5 if wait > 5 else wait  # Upper limit on the wait

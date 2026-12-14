@@ -69,11 +69,17 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
   const binmode_metadata = acquisitionMetadata?.config?.bin_mode;
   const triggerPolarityOptions = readoutEndpoint.metadata?.trigger?.polarity;
 
-  const isAcquiring = acquisitionData?.state?.acquisition?.toggle;
-  const acquisitionProgress = acquisitionData?.state?.acquisition?.progress_task?.progress;
+  // Progress
   const isFreerun = acquisitionData?.state?.acquisition?.freerun ?? false;
-  const framesWritten = acquisitionData?.state?.acquisition?.progress_task?.frames_written ?? 0;
-  const acquisitionProgressLabel = acquisitionProgress?.toString() + '%'
+  const isAcquiring = acquisitionData?.state?.acquisition?.toggle;
+  // Progress - timeframes
+  const timeframesWritten = acquisitionData?.state?.acquisition?.progress_task?.timeframes_written ?? 0;
+  const acquisitionTimeframeProgress = acquisitionData?.state?.acquisition?.progress_task?.timeframe_progress;
+  const acquisitionTimeframeProgressLabel = acquisitionTimeframeProgress?.toString() + '% timeframes written';
+  // Progress - frames
+  const frameCount = acquisitionData?.state?.acquisition?.progress_task?.frame_count ?? 0;
+  const acquisitionFrameProgress = acquisitionData?.state?.acquisition?.progress_task?.frame_progress ?? 0;
+  const acquisitionFrameProgressLabel = acquisitionFrameProgress.toString() + ' % frames collected'; 
 
   const multiple_file_mode = acquisitionEndpoint?.data?.config?.trigger?.multiple_files?.enable;
 
@@ -346,9 +352,18 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                 <Col>
                   <Form.Label>Acquisition Progress</Form.Label>
                   <ProgressBar
-                    now={isFreerun ? 100 : acquisitionProgress ?? 0}
-                    label={isFreerun ? `${formatDisplayNumber(framesWritten)} frames written` : acquisitionProgressLabel}
-                    variant={!isFreerun && acquisitionProgress === 100 ? 'success' : undefined}
+                    now={isFreerun ? 100: acquisitionData?.state?.acquisition?.progress_task?.frame_progress ?? 0}
+                    label={isFreerun ? `${formatDisplayNumber(frameCount)} frames collected` : acquisitionFrameProgressLabel}
+                    variant={!isFreerun && acquisitionFrameProgress === 100 ? 'success' : undefined}
+                    striped={isFreerun && isAcquiring}
+                    animated={isFreerun && isAcquiring}
+                    style={{ height: '1.75rem', fontSize: '1rem' }}
+                  />
+                  <ProgressBar
+                    className="mt-2"
+                    now={isFreerun ? 100 : acquisitionTimeframeProgress ?? 0}
+                    label={isFreerun ? `${formatDisplayNumber(timeframesWritten)} timeframes written` : acquisitionTimeframeProgressLabel}
+                    variant={!isFreerun && acquisitionTimeframeProgress === 100 ? 'success' : undefined}
                     striped={isFreerun && isAcquiring}
                     animated={isFreerun && isAcquiring}
                     style={{ height: '1.75rem', fontSize: '1rem' }}

@@ -387,8 +387,10 @@ export interface AcquisitionTypes extends ParamNode{
       toggle: boolean;
       progress_task: {
         interval: number;
-        progress: number;
-        frames_written: number;
+        timeframe_progress: number;
+        timeframes_written: number;
+        frame_progress: number;
+        frame_count: number;
       }
     };
     preview: {
