@@ -384,6 +384,7 @@ export interface AcquisitionTypes extends ParamNode{
       file_name: string;
       file_path: string;
       freerun: boolean;
+      start_time: number | null;
       toggle: boolean;
       progress_task: {
         interval: number;

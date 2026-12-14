@@ -30,6 +30,7 @@ class State():
         self.was_previewing = False
         self.preview_frames_per_hist = 1000000
         self.is_acquiring = False
+        self.acquisition_start_time = None
 
         self.freerun = False
 
@@ -69,6 +70,7 @@ class State():
             },
             'acquisition': {
                 'toggle': (lambda: self.is_acquiring, self.toggle_acquisition),
+                'start_time': (lambda: self.acquisition_start_time, None),
                 'freerun': (lambda: self.freerun, self.toggle_freerun),
                 'progress_task': {
                     'interval': (lambda: self.acquisition_progress_task_interval, self.set_progress_task_interval),
@@ -331,6 +333,7 @@ class State():
         # Start listening for data
         icc_set(self.munir, "execute", {self.munir_subsystem: True})
         icc_set(self.histogrammer, "acquisition/run", True)
+        self.acquisition_start_time = time.time()
 
         # This task runs in the thread execution pool
         self.acquisition_progress_task_enable = True
@@ -339,6 +342,7 @@ class State():
     def _stop_acquisition(self):
         self.acquisition_progress_task_enable = False  # Stopping manually also must stop background
         self.is_acquiring = False
+        self.acquisition_start_time = None
 
         # Back to software for the purpose of previewing
         icc_set(self.readout, "trigger/enable", False)
@@ -359,7 +363,10 @@ class State():
             # Frame count progress
             frame_count = icc_get(self.readout, "status/frame_number")
             self.acquisition_frame_count = frame_count - self.initial_frame_count
-            self.acquisition_frame_progress = min(round((self.acquisition_frame_count / self.total_acquisition_frame_target) * 100, 2), 100)
+            if self.timeframe_target > 0:
+                self.acquisition_frame_progress = min(round((self.acquisition_frame_count / self.total_acquisition_frame_target) * 100, 2), 100)
+            else:
+                self.acquisition_frame_progress = 0
 
             # Timeframe progress
             munir_status = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
