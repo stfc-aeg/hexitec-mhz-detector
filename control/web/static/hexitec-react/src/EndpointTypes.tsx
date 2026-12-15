@@ -384,11 +384,14 @@ export interface AcquisitionTypes extends ParamNode{
       file_name: string;
       file_path: string;
       freerun: boolean;
+      start_time: number | null;
       toggle: boolean;
       progress_task: {
         interval: number;
-        progress: number;
-        frames_written: number;
+        timeframe_progress: number;
+        timeframes_written: number;
+        frame_progress: number;
+        frame_count: number;
       }
     };
     preview: {
