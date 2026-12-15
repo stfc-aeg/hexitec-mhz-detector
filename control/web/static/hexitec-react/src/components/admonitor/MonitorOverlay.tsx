@@ -14,7 +14,7 @@ interface ResetHistory extends ParamNode {
 type States = 'System Idle' | 'Initialising' | 'Monitoring' | 'Resetting'
             | 'Waiting For Lanes'| 'Waiting For Channels'| 'Reactivating'
             | 'Loki Power Init'| 'Loki COB Init'| 'Loki ASIC Init'
-            | 'Error' | 'Delay ASIC' | 'Delay Reactivation'
+            | 'Error' | 'Delay ASIC' | 'Delay Reactivation' | 'No LOKI Connection'
 
 
 const isCriticalState = (x: States): boolean => {
@@ -84,6 +84,9 @@ const SystemMonitorOverlay: React.FC<MonitorOverplayProps> = (
             case "Error":
                 colour = "danger";
                 break
+            case "No LOKI Connection":
+                colour = "danger";
+                break;
             case "Monitoring":
                 colour = "success";
                 break;
@@ -105,6 +108,8 @@ const SystemMonitorOverlay: React.FC<MonitorOverplayProps> = (
             case "Monitoring":
                 return ["success", 100]
             case "Error":
+                return ["danger", 100]
+            case "No LOKI Connection":
                 return ["danger", 100]
             case "Resetting":
                 return ["primary", 15]
@@ -131,26 +136,30 @@ const SystemMonitorOverlay: React.FC<MonitorOverplayProps> = (
         <Modal show={isCriticalState(state) || current_retry != 0} backdrop="static" size="lg"
             centered keyboard={false} dialogClassName={style.stateOverlay}>
             <Modal.Header>
-                <Modal.Title>⚠️ Hardware Issue Detected ⚠️</Modal.Title>
+                <Modal.Title>
+                    {state === "No LOKI Connection" ? "LOKI Connection Lost" : "⚠️ Hardware Issue Detected ⚠️"}
+                </Modal.Title>
             </Modal.Header>
             <Modal.Body>
-                An issue with the Data Readout Hardware has been detected. Below is information on the
-                system's automatic attempts to resolve this issue. If maximum retries are attempted,
-                contact technical support.
+                {state === "No LOKI Connection"
+                    ? "The monitor cannot communicate with LOKI. It will keep retrying and resume automatically when the connection is restored."
+                    : "An issue with the Data Readout Hardware has been detected. Below is information on the system's automatic attempts to resolve this issue. If maximum retries are attempted, contact technical support."}
             </Modal.Body>
             
             <Modal.Body>
                 <h2>Status: <Badge bg={stateColor}>{state}</Badge></h2>
                 <p>
-                    {current_retry > max_retries ? (
-                        <Badge bg="danger">Max retries reached</Badge>
+                    {state === "No LOKI Connection" ? (
+                        <Badge bg="danger">Retrying LOKI connection</Badge>
                     ) :
-                    (
+                    current_retry > max_retries ? (
+                        <Badge bg="danger">Max retries reached</Badge>
+                    ) : (
                         <Badge bg="secondary">Reset Attempt: {current_retry}/{max_retries}</Badge>
                     )}
                 </p>
                 <ProgressBar>
-                <ProgressBar animated={!['System Idle', 'Initialising', 'Monitoring', "Error"].includes(state)}
+                <ProgressBar animated={!['System Idle', 'Initialising', 'Monitoring', "Error", "No LOKI Connection"].includes(state)}
                     now={progressAmount} variant={progressColor}
                     label={state}/>
                 {timeout > 0 &&
