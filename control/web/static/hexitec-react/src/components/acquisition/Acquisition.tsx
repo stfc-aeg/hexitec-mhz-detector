@@ -21,7 +21,7 @@ const minimumFramesPerTimeframe: { [key: string]: number } = {
 
 function Acquisition({ endpoint_url }: AcquisitionProps) {
 
-  const acquisitionEndpoint = useAdapterEndpoint<AcquisitionTypes>('acquisition', endpoint_url, 500);
+  const acquisitionEndpoint = useAdapterEndpoint<AcquisitionTypes>('acquisition', endpoint_url, 250);
   const readoutEndpoint = useAdapterEndpoint<ReadoutTypes>('readout', endpoint_url, 10000);
 
   const acquisitionData = acquisitionEndpoint?.data;

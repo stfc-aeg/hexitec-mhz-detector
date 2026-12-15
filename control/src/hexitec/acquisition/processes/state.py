@@ -7,6 +7,7 @@ import time
 from datetime import datetime
 
 from tornado.concurrent import run_on_executor
+from tornado.ioloop import IOLoop
 from concurrent import futures
 
 class State():
@@ -31,12 +32,13 @@ class State():
         self.preview_frames_per_hist = 1000000
         self.is_acquiring = False
         self.acquisition_start_time = None
+        self.acquisition_start_generation = 0
 
         self.freerun = False
 
         self.timeframe_target = 1
         self.acquisition_progress_task_enable = False
-        self.acquisition_progress_task_interval = 0.5
+        self.acquisition_progress_task_interval = 0.25
         self.acquisition_timeframe_progress = 0.0
         self.timeframes_written = 0
 
@@ -264,6 +266,7 @@ class State():
 
         self.is_acquiring = True
         self.acquisition_timeframe_progress = 0
+        self.acquisition_frame_progress = 0
 
         if self.is_previewing:
             self.toggle_preview(False)
@@ -326,14 +329,14 @@ class State():
         icc_set(self.histogrammer, "acquisition/num_histograms", self.timeframe_target)
         icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/num_frames", self.timeframe_target)
 
-        # Initial frame count for progress tracking
-        self.initial_frame_count = icc_get(self.readout, "status/frame_number")
-        self.total_acquisition_frame_target = self.configuration.frames_per_timeframe * self.timeframe_target
-
         # Start listening for data
         icc_set(self.munir, "execute", {self.munir_subsystem: True})
         icc_set(self.histogrammer, "acquisition/run", True)
+        
+        # Initial frame count for progress tracking
         self.acquisition_start_time = time.time()
+        self.initial_frame_count = icc_get(self.readout, "status/frame_number")
+        self.total_acquisition_frame_target = self.configuration.frames_per_timeframe * self.timeframe_target
 
         # This task runs in the thread execution pool
         self.acquisition_progress_task_enable = True
