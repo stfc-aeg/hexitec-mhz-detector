@@ -273,24 +273,6 @@ class State():
             self.is_previewing = False
             self.was_previewing = True
 
-        # Check modes are compatible
-        try:
-            num_bins = icc_get(self.histogrammer, "config/hist_format/num_bins")
-            num_bins = "histogram_" + str(num_bins)
-            munir_mode = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
-            munir_mode = str(munir_mode[0].get("HexitecMhz", {}).get("mode", ""))
-            logging.warning(f"Checking modes before acquisition: histogrammer num_bins={num_bins}, munir mode={munir_mode}")
-            # munir_mode = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status/HexitecMhz/mode")
-        except Exception as error:
-            logging.error(f"Error checking modes before acquisition: {error}")
-            raise self.AcquisitionError(f"Error checking modes before acquisition: {error}")
-        if num_bins != munir_mode:
-            logging.warning(f"Histogrammer num_bins {num_bins} does not match munir mode {munir_mode}. Changing bin modes to match histogrammer.")
-            self.configuration.change_bin_mode(num_bins)
-            while icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status/HexitecMhz/mode") != num_bins:
-                logging.warning(f"Waiting for odin data to reconfigure to new bin mode...")
-                time.sleep(0.5)
-
         # Timestamp
         if self.file_timestamp:
             # Filename is set in munir in set_file_name but local ref is used here

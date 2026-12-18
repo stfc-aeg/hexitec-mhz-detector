@@ -1,5 +1,3 @@
-import logging
-
 from odin_control.adapters.adapter import ApiAdapter, ApiAdapterRequest
 from odin_control.adapters.base_controller import BaseController, BaseError
 
@@ -48,33 +46,31 @@ def iac_get(adapter: AnyAdapter, path: str) -> dict[str, Any] | Any:
     :param ApiAdapter adapter: Adapter object to target
     :param str path: Parameter tree path to target, must also include the parameter itself
     :return: Value of the requested parameter or the section of tree requested.
-             Returns None and logs an error if the request fails.
+             Raises IACError if the request fails or returns an invalid response.
     :rtype: dict[str, Any] | Any
     """
     # TODO: When proxy adapter uses controller, this method will be removed
+    adapter_name = getattr(adapter, "name", type(adapter).__name__)
     try:
         request = ApiAdapterRequest(None, accept="application/json")
         response = adapter.get(path, request)
+        status_code = response.status_code
+        response_data = response.data
     except Exception as error:
-        logging.error(
-            "IAC GET failed for adapter %s, path %s: %s",
-            adapter.name, path, error
-        )
-        return None
+        raise IACError(
+            f"IAC GET failed for adapter {adapter_name}, path {path}: {error}"
+        ) from error
 
-    if response.status_code != 200:
-        logging.error(
-            "IAC GET failed for adapter %s, path %s: %s",
-            adapter.name, path, _format_iac_response(response.data)
+    if status_code != 200:
+        raise IACError(
+            f"IAC GET failed for adapter {adapter_name}, path {path}: "
+            f"{_format_iac_response(response_data)}"
         )
-        return None
-    response_data = response.data
     if not isinstance(response_data, dict):
-        logging.error(
-            "IAC GET returned an invalid response for adapter %s, path %s: %s",
-            adapter.name, path, response_data
+        raise IACError(
+            f"IAC GET returned an invalid response for adapter {adapter_name}, "
+            f"path {path}: {response_data}"
         )
-        return None
     # Convert the dictionaries keys to a set. If there is exactly one, 'value', return it
     if set(response_data) == {"value"}:
         return response_data["value"]
@@ -92,25 +88,26 @@ def iac_set(adapter: AnyAdapter, path: str, data: dict[str, Any]):
     :type path: str
     :param data: Dictionary of parameter value(s) to write to the specified path.
     :type data: dict[str, Any]
-    :return: Response data, or None with an error logged if the request fails.
+    :return: Response data.
+    :raises IACError: If the request fails or returns a non-success status.
     """
     # TODO: When proxy adapter uses controller, this method will be removed
+    adapter_name = getattr(adapter, "name", type(adapter).__name__)
     try:
         request = ApiAdapterRequest(data, content_type="application/vnd.odin-native")
         response = adapter.put(path, request)
+        status_code = response.status_code
+        response_data = response.data
     except Exception as error:
-        logging.error(
-            "IAC SET failed for adapter %s, path %s: %s",
-            adapter.name, path, error
+        raise IACError(
+            f"IAC SET failed for adapter {adapter_name}, path {path}: {error}"
+        ) from error
+    if status_code != 200:
+        raise IACError(
+            f"IAC SET failed for adapter {adapter_name}, path {path}: "
+            f"{_format_iac_response(response_data)}"
         )
-        return None
-    if response.status_code != 200:
-        logging.error(
-            "IAC SET failed for adapter %s, path %s: %s",
-            adapter.name, path, _format_iac_response(response.data)
-        )
-        return None
-    return response.data
+    return response_data
 
 def icc_get(controller: AnyController, path: str) -> dict[str, Any] | Any:
     """Generic inter-adapter-controller get method for odin_control controllers.
@@ -122,24 +119,21 @@ def icc_get(controller: AnyController, path: str) -> dict[str, Any] | Any:
     :param path: Parameter tree path to target, must also include the parameter itself
     :type path: str
     :return: Value of the requested parameter or the section of tree requested.
-             Returns None and logs an error if the request fails.
+             Raises ICCError if the request fails or returns an invalid response.
     :rtype: dict[str, Any] | Any
     """
     try:
         response_data = controller.get(path)
     except Exception as error:
-        logging.error(
-            "ICC GET failed for controller %s, path %s: %s",
-            controller, path, error
-        )
-        return None
+        raise ICCError(
+            f"ICC GET failed for controller {controller}, path {path}: {error}"
+        ) from error
 
     if not isinstance(response_data, dict):
-        logging.error(
-            "ICC GET returned an invalid response for controller %s, path %s: %s",
-            controller, path, response_data
+        raise ICCError(
+            f"ICC GET returned an invalid response for controller {controller}, "
+            f"path {path}: {response_data}"
         )
-        return None
     # Convert the dictionaries keys to a set. If there is exactly one, 'value', return it
     if set(response_data) == {"value"}:
         return response_data["value"]
@@ -156,13 +150,12 @@ def icc_set(controller: AnyController, path: str, data: dict[str: Any]):
     :type path: str
     :param data: Dictionary of parameter value(s) to write to the specified path.
     :type data: dict[str, Any]
-    :return: None. Logs an error if the request fails.
+    :return: None.
+    :raises ICCError: If the controller rejects or fails the request.
     """
     try:
         controller.set(path, data)
     except Exception as error:
-        logging.error(
-            "ICC SET failed for controller %s, path %s: %s",
-            controller, path, error
-        )
-        return None
+        raise ICCError(
+            f"ICC SET failed for controller {controller}, path {path}: {error}"
+        ) from error

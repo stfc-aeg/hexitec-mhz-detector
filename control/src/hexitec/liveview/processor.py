@@ -232,7 +232,7 @@ class HistogramLiveViewProcessor:
             # Encode histogram image
             encoded_hist, buffer_hist = cv2.imencode('.jpg', histData, flags)
             if not encoded_2d or not encoded_hist:
-                raise ValueError("Could not encode liveview preview images")
+                logging.error("Could not encode liveview preview images.")
             
             # Queue both images
             while not self.image_queue.empty():

@@ -284,19 +284,22 @@ class Configuration():
         return True
 
     def _retry_sync_bin_mode(self, attempts_left=5):
-        if self._sync_bin_mode():
-            logging.info(f"Initial bin mode synchronised from munir.")
-            return
+        try:
+            if self._sync_bin_mode():
+                logging.info(f"Initial bin mode synchronised from munir.")
+                return
+        except ICCError as error:
+            logging.warning("Unable to synchronize the initial bin mode: %s", error)
 
         if attempts_left <= 1:
-            logging.error(f"Failed to determine Munir mode after 5 attempts.")
+            logging.error("Failed to determine the initial bin mode after 5 attempts.")
             return
 
-        logging.debug(
-            f"Munir not ready yet, retrying ({attempts_left-1} attempts remaining.)"
+        logging.warning(
+            "Initial bin mode is not available; retrying (%s attempts remaining).",
+            attempts_left - 1
         )
-
         IOLoop.current().call_later(
             1.0,
-            lambda: self._retry_sync_bin_mode(attempts_left-1)
+            lambda: self._retry_sync_bin_mode(attempts_left - 1)
         )

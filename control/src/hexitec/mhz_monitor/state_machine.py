@@ -96,24 +96,33 @@ class Monitor:
         self.loki_state_path = "loki/application/system_state"
 
         self.error: Exception = None
+        self.loki_error: str | None = None
 
     # Adapter Communication Methods, for getting system status
     def get_readout_status(self) -> ReadoutStatus:
         return icc_get(self.readout, "status")
 
     def get_loki_status(self) -> LokiStatus | None:
-        stat = iac_get(self.loki, self.loki_state_path)
-        if not isinstance(stat, dict):
+        try:
+            stat = iac_get(self.loki, self.loki_state_path)
+            if not isinstance(stat, dict):
+                self.loki_error = "LOKI returned an invalid system state"
+                return None
+            proxy_status = iac_get(self.loki, "status/loki/status_code")
+        except IACError as error:
+            self.loki_error = str(error)
             return None
 
-        proxy_status = iac_get(self.loki, "status/loki/status_code")
         if not isinstance(proxy_status, int):
+            self.loki_error = "LOKI returned an invalid proxy status"
             return None
 
         if not {"POWER_BOARD_INIT", "COB_INIT", "ASIC_INIT"}.issubset(stat):
+            self.loki_error = "LOKI system state is missing initialization fields"
             return None
 
         stat["proxy_status"] = proxy_status
+        self.loki_error = None
         return stat
 
     def clear_counters(self):
@@ -174,9 +183,11 @@ class Monitor:
         try:
             self.readout_status = self.get_readout_status()
             self.loki_status = self.get_loki_status()
-        except IACError:
+        except (IACError, ICCError) as error:
             logging.error("Unable to read status at initialisation")
-            self.error = StateMachineException("Unable to read status at initialisation")
+            self.error = StateMachineException(
+                f"Unable to read status at initialisation: {error}"
+            )
 
     def on_enter_monitoring(self):
         logging.info("Monitoring Loop Started")
@@ -184,7 +195,10 @@ class Monitor:
 
     def on_enter_loki_disconnected(self):
         if self.loki_status is None:
-            logging.error("Unable to read LOKI status; retrying the connection")
+            logging.error(
+                "Unable to read LOKI status; retrying the connection: %s",
+                self.loki_error
+            )
         else:
             logging.error(
                 "LOKI proxy reports HTTP status %s; retrying the connection",
@@ -199,8 +213,10 @@ class Monitor:
         try:
             self.readout_status = self.get_readout_status()
             self.loki_status = self.get_loki_status()
-        except IACError:
-            self.error = StateMachineException("Unable to read status whilst Monitoring")
+        except (IACError, ICCError) as error:
+            self.error = StateMachineException(
+                f"Unable to read status whilst Monitoring: {error}"
+            )
 
     def on_retry_loki(self):
         self.loki_status = self.get_loki_status()
@@ -276,7 +292,8 @@ class Monitor:
             logging.debug("Loki ASIC Init command sent")
             self.readout_status = self.get_readout_status()
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
         logging.info("Waiting for Channel to come back")
 
@@ -321,7 +338,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "PWR_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_enter_loki_cob_init(self):
         """Init Loki COB"""
@@ -329,7 +347,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "COB_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_enter_loki_asic_init(self):
         """Init Loki Asic"""
@@ -337,7 +356,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "ASIC_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_wait_loki(self):
         """Check Loki Status while waiting for reset steps"""
@@ -384,9 +404,11 @@ class MonitorControl(StateMachine):
 
     # Monitoring Loop
     monitor = (
-        initialising.to(loki_disconnected, cond="is_loki_disconnected")
+        initialising.to(loki_disconnected,
+                        cond="is_loki_disconnected", unless="is_error")
         | initialising.to(monitoring, unless="is_error or is_loki_disconnected")
-        | monitoring.to(loki_disconnected, cond="is_loki_disconnected")
+        | monitoring.to(loki_disconnected,
+                        cond="is_loki_disconnected", unless="is_error")
         | monitoring.to(monitoring, internal=True, unless="is_error or is_loki_disconnected",
                         cond="is_running")
         | error.to(monitoring)
@@ -394,9 +416,10 @@ class MonitorControl(StateMachine):
 
     # Keep retrying LOKI while disconnected; a successful read returns to monitoring.
     retry_loki = (
-        loki_disconnected.to(monitoring, cond="!is_loki_disconnected")
+        loki_disconnected.to(monitoring,
+                             cond="!is_loki_disconnected", unless="is_error")
         | loki_disconnected.to(loki_disconnected, internal=True,
-                               cond="is_loki_disconnected")
+                               cond="is_loki_disconnected", unless="is_error")
     )
 
     # branch to pick which reset step to begin
@@ -424,7 +447,9 @@ class MonitorControl(StateMachine):
 
     # Resetting Steps. Loops included for waiting.
     wait = (
-        waiting_for_lanes.to(waiting_for_lanes, internal=True,
+        waiting_for_channels.to(loki_disconnected,
+                                cond="is_loki_disconnected", unless="is_error")
+        | waiting_for_lanes.to(waiting_for_lanes, internal=True,
                              cond=["!is_timeout", "!is_lane_up"], unless="is_error")
         | waiting_for_lanes.to(delay_asic,
                                cond="is_lane_up", unless="is_error")
@@ -526,6 +551,11 @@ class StateMonitor:
             else:
                 self.run_monitor(False)
 
+        except (IACError, ICCError) as err:
+            self.monitor.error = StateMachineException(
+                f"Adapter communication failed: {err}"
+            )
+            logging.error("State machine adapter communication failed: %s", err)
         except TransitionNotAllowed as err:
             logging.error("Error trying to run State Machine: %s", err)
 
