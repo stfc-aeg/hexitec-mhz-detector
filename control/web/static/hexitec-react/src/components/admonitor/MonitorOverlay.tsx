@@ -131,26 +131,27 @@ const SystemMonitorOverlay: React.FC<MonitorOverplayProps> = (
 
     const stateColor = getStateColour(state);
     const [progressColor, progressAmount] = getStateProgressBar(state);
+    const stateLabel = state.replaceAll("LOKI", "Detector").replaceAll("Loki", "Detector");
 
     return (
         <Modal show={isCriticalState(state) || current_retry != 0} backdrop="static" size="lg"
             centered keyboard={false} dialogClassName={style.stateOverlay}>
             <Modal.Header>
                 <Modal.Title>
-                    {state === "No LOKI Connection" ? "LOKI Connection Lost" : "⚠️ Hardware Issue Detected ⚠️"}
+                    {state === "No LOKI Connection" ? "Detector Connection Lost" : "⚠️ Hardware Issue Detected ⚠️"}
                 </Modal.Title>
             </Modal.Header>
             <Modal.Body>
                 {state === "No LOKI Connection"
-                    ? "The monitor cannot communicate with LOKI. It will keep retrying and resume automatically when the connection is restored."
+                    ? "The monitor cannot communicate with the detector. It will keep retrying and resume automatically when the connection is restored."
                     : "An issue with the Data Readout Hardware has been detected. Below is information on the system's automatic attempts to resolve this issue. If maximum retries are attempted, contact technical support."}
             </Modal.Body>
             
             <Modal.Body>
-                <h2>Status: <Badge bg={stateColor}>{state}</Badge></h2>
+                <h2>Status: <Badge bg={stateColor}>{stateLabel}</Badge></h2>
                 <p>
                     {state === "No LOKI Connection" ? (
-                        <Badge bg="danger">Retrying LOKI connection</Badge>
+                        <Badge bg="danger">Retrying detector connection</Badge>
                     ) :
                     current_retry > max_retries ? (
                         <Badge bg="danger">Max retries reached</Badge>
@@ -161,7 +162,7 @@ const SystemMonitorOverlay: React.FC<MonitorOverplayProps> = (
                 <ProgressBar>
                 <ProgressBar animated={!['System Idle', 'Initialising', 'Monitoring', "Error", "No LOKI Connection"].includes(state)}
                     now={progressAmount} variant={progressColor}
-                    label={state}/>
+                    label={stateLabel}/>
                 {timeout > 0 &&
                     <ProgressBar variant="info" animated now={(timeout / max_timeout)*(100-progressAmount)}
                         className={style.progressLabelContainer} label={

@@ -24,17 +24,17 @@ export const tooltips = {
     ),
     burst_mode: (
       <Tooltip id="tooltip-burst-mode">
-        <strong>Burst Mode.</strong> On trigger, capture a specified number of timeframes, each with a specified number of frames.
+        <strong>Burst Mode.</strong> On trigger, capture a specified number of histograms, each with a specified number of frames.
       </Tooltip>
     ),
     step_scan: (
       <Tooltip id="tooltip-step-scan">
-        <strong>Step Scan.</strong> On trigger, the specified number of frames are added to one timeframe.
+        <strong>Step Scan.</strong> On trigger, the specified number of frames are added to one histogram.
       </Tooltip>
     ),
     continuous_mode: (
       <Tooltip id="tooltip-continuous-mode">
-        <strong>Continuous Mode.</strong> On trigger, frames are continuously assigned to one timeframe; the next trigger increments the timeframe.
+        <strong>Continuous Mode.</strong> On trigger, frames are continuously assigned to one histogram; the next trigger increments the histogram.
       </Tooltip>
     ),
     endless_acquisition: (
@@ -44,7 +44,7 @@ export const tooltips = {
     ),
     multiple_file_acquisition: (
       <Tooltip id="tooltip-multiple-file">
-        <strong>Multiple Output Files.</strong> Specified number of timeframes are written to each file. Name appended with incrementing number.
+        <strong>Multiple Output Files.</strong> The specified number of histograms are written to each file. The filename gets an incrementing number.
       </Tooltip>
     ),
     est_duration: (
@@ -54,7 +54,7 @@ export const tooltips = {
     ),
     low_frames_per_timeframe: (
       <Tooltip id="tooltip-low-frames-per-timeframe">
-        <strong>Fast Histograms.</strong> A very low number of frames per timeframe may be less efficient than raw data.
+        <strong>Fast Histograms.</strong> A very low number of frames per histogram may be less efficient than raw data.
       </Tooltip>
     ),
     disabled_acquiring: (

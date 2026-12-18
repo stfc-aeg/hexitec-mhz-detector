@@ -86,7 +86,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
   // Progress - timeframes
   const timeframesWritten = acquisitionData?.state?.acquisition?.progress_task?.timeframes_written ?? 0;
   const acquisitionTimeframeProgress = acquisitionData?.state?.acquisition?.progress_task?.timeframe_progress;
-  const acquisitionTimeframeProgressLabel = acquisitionTimeframeProgress?.toString() + '% timeframes written';
+  const acquisitionTimeframeProgressLabel = acquisitionTimeframeProgress?.toString() + '% histograms written';
   // Progress - frames
   const frameCount = acquisitionData?.state?.acquisition?.progress_task?.frame_count ?? 0;
   const acquisitionFrameProgress = acquisitionData?.state?.acquisition?.progress_task?.frame_progress ?? 0;
@@ -249,7 +249,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                 </Row>
                 <Row>
                   <Col>
-                    <FloatingLabel label={multiple_file_mode ? "Timeframes per file" : "Timeframes to write"}>
+                    <FloatingLabel label={multiple_file_mode ? "Histograms per file" : "Histograms to write"}>
                       <EndpointInput
                         endpoint={acquisitionEndpoint} fullpath="config/trigger/number_of_timeframes"
                         disabled={(!multiple_file_mode && acquisitionEndpoint?.data?.state?.acquisition?.freerun)}
@@ -275,7 +275,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                       <div className={framesPerTimeframeTooLow ? 'border border-2 border-warning' : undefined}>
                         <EndpointRangeInput
                           endpoint={acquisitionEndpoint}
-                          title="Frames per timeframe"
+                          title="Frames per histogram"
                           fullpath="config/trigger/frames_per_timeframe"
                           ranges={{ "x1": 1, "x1,000": 1_000, "x1,000,000": 1_000_000, "x1,000,000,000": 1_000_000_000 }}
                           defaultRange="x1"
@@ -290,7 +290,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                 </Row>
                 <Row>
                   <Col>
-                    <FloatingLabel label="Timeframes per trigger" className="mt-2">
+                    <FloatingLabel label="Histograms per trigger" className="mt-2">
                       <EndpointInput
                         endpoint={acquisitionEndpoint} fullpath="config/trigger/timeframes_per_trigger"
                         type="number"
@@ -373,7 +373,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                   <ProgressBar
                     className="mt-2"
                     now={isFreerun ? 100 : acquisitionTimeframeProgress ?? 0}
-                    label={isFreerun ? `${formatDisplayNumber(timeframesWritten)} timeframes written` : acquisitionTimeframeProgressLabel}
+                    label={isFreerun ? `${formatDisplayNumber(timeframesWritten)} histograms written` : acquisitionTimeframeProgressLabel}
                     variant={!isFreerun && acquisitionTimeframeProgress === 100 ? 'success' : undefined}
                     striped={isFreerun && isAcquiring}
                     animated={isFreerun && isAcquiring}
@@ -400,7 +400,7 @@ function Acquisition({ endpoint_url }: AcquisitionProps) {
                   )}
                   {rateTooHigh && (
                     <div className="text-danger mt-2">
-                      Estimated data rate ({acquisitionData?.config?.estimated_data_rate} GB/s) exceeds network capacity (12.5 GB/s). Increase frames per timeframe or reduce the bin count (bin mode).
+                      Estimated data rate ({acquisitionData?.config?.estimated_data_rate} GB/s) exceeds network capacity (12.5 GB/s). Increase frames per histogram or reduce the bin count (bin mode).
                     </div>
                   )}
                 </Col>

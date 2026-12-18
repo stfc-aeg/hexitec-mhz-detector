@@ -168,7 +168,7 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
         <Col>
           <EndpointRangeInput
             endpoint={acquisitionEndpoint}
-            title="Preview frames per timeframe"
+            title="Preview frames per histogram"
             fullpath="state/preview/frames_per_hist"
             ranges={{ "x1": 1, "x1,000": 1_000, "x1,000,000": 1_000_000, "x1,000,000,000": 1_000_000_000 }}
             defaultRange="x1"
