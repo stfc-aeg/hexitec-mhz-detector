@@ -1,5 +1,6 @@
 import { EndpointButton, EndpointInput, EndpointCheckbox, EndpointSelect, TitleCard, useAdapterEndpoint, type ParamNode, EndpointRangeInput } from '@dssg/odin-react';
 import { Col, Container, Form, Row } from 'react-bootstrap';
+import { useEffect, useState } from 'react';
 import { AppOverlayTrigger } from '../../tooltipcontext';
 import FloatingLabel from 'react-bootstrap/FloatingLabel';
 import type { AcquisitionTypes } from '../../EndpointTypes';
@@ -78,6 +79,22 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
   const lastUpdate = liveViewData?.image?.last_update;
   const isPreviewing = acquisitionEndpoint.data?.state?.preview?.toggle ?? false;
   const singleFramePreview = acquisitionEndpoint.data?.state?.preview?.single_frame ?? false;
+  const previewStartTime = acquisitionEndpoint.data?.state?.preview?.start_time;
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!isPreviewing || previewStartTime == null) return;
+
+    const updateTime = () => setCurrentTime(Date.now());
+    updateTime();
+    const intervalId = window.setInterval(updateTime, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [isPreviewing, previewStartTime]);
+
+  const previewElapsedSeconds = previewStartTime == null
+    ? 0
+    : Math.max(0, Math.floor(currentTime / 1000 - previewStartTime));
+  const previewElapsedDuration = `${String(Math.floor(previewElapsedSeconds / 60)).padStart(2, '0')}:${String(previewElapsedSeconds % 60).padStart(2, '0')} minutes`;
 
   // function to send histogram region selection
   const handleHistSelection = (coords: [[number, number], [number, number]] | null) => {
@@ -138,12 +155,79 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
     return floatingLabelStyle; // default blue
   }
 
+  const renderDisplayControls = (vertical: boolean) => (
+    <Row className={`g-3 mt-3 align-items-start ${vertical ? 'd-none d-xxl-flex flex-column' : 'd-xxl-none'}`}>
+      <AppOverlayTrigger placement="top" overlay={tooltips.liveview.autoclip}>
+        <Col xs={12} md={vertical ? 12 : 4}>
+          <div className="mb-2">
+            <h3 className="h6 fw-bold mb-1">Autoclip</h3>
+          </div>
+          <FloatingLabel label="Autoclip %">
+            <EndpointInput endpoint={liveViewEndPoint} fullpath={`${imgPath}/autoclip_percent`} />
+          </FloatingLabel>
+          <EndpointButton
+            endpoint={liveViewEndPoint}
+            fullpath={`${imgPath}/autoclip`}
+            value={liveViewData?.image?.autoclip ? false : true}
+            variant={liveViewData?.image?.autoclip ? 'danger' : 'primary'}
+            className="w-100 mt-2"
+          >
+            {liveViewData?.image?.autoclip ? 'Disable autoclip' : 'Enable autoclip'}
+          </EndpointButton>
+        </Col>
+      </AppOverlayTrigger>
+      <AppOverlayTrigger placement="top" overlay={tooltips.liveview.value_range}>
+        <Col xs={12} md={vertical ? 12 : 5}>
+          <MinMaxInput
+            label="Value Range"
+            endpoint={liveViewEndPoint}
+            fullpath={`${imgPath}/value_range`}
+            disabled={liveViewData?.image?.autoclip}
+            value={liveViewData?.image?.value_range ?? [0, 1000]}
+          />
+          <Row className="g-2 mt-1">
+            <Col xs={6}>
+              <EndpointButton
+                endpoint={liveViewEndPoint}
+                fullpath={`${imgPath}/value_range`}
+                value={[]}
+                variant='outline-primary'
+                className="w-100"
+                disabled={liveViewData?.image?.autoclip}
+              >
+                Reset Value Range
+              </EndpointButton>
+            </Col>
+            <Col xs={6} className="d-flex align-items-center">
+              <EndpointCheckbox
+                endpoint={liveViewEndPoint}
+                fullpath={`${imgPath}/use_log_scaling`}
+                label="Use Log Scaling"
+              />
+            </Col>
+          </Row>
+        </Col>
+      </AppOverlayTrigger>
+      <Col xs={12} md={vertical ? 12 : 3}>
+        <div className="mb-2">
+          <h3 className="h6 fw-bold mb-1">Colourmap</h3>
+        </div>
+        <FloatingLabel label="Colourmap">
+          <EndpointSelect endpoint={liveViewEndPoint} fullpath={`${imgPath}/colour`}>
+            {(colour_metadata?.allowed_values || ['?']).map((effect: string, index: number) => (
+              <option key={index} value={effect}>
+                {effect}
+              </option>
+            ))}
+          </EndpointSelect>
+        </FloatingLabel>
+      </Col>
+    </Row>
+  );
+
   return (
     <TitleCard title={
       <Row>
-        <Col xs={3} className="d-flex align-items-center" style={{fontSize:'1.3rem'}}>
-          <strong>{`Histogram View - ${name}`}</strong>
-        </Col>
         <Col xs={2}>
           <EndpointButton
             className="h-100"
@@ -165,7 +249,7 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
             disabled={isPreviewing}
           />
         </Col>
-        <Col>
+        <Col xs={6}>
           <EndpointRangeInput
             endpoint={acquisitionEndpoint}
             title="Preview frames per histogram"
@@ -177,12 +261,16 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
             step={1}
           />
         </Col>
+        {isPreviewing && previewStartTime != null && (
+          <Col xs={2} className="d-flex align-items-center text-muted small">
+            Preview started {previewElapsedDuration} ago
+          </Col>
+        )}
       </Row>
     }>
       <Container fluid>
-        {/* Timer Display */}
-        <Row className="mb-3">
-          <Col>
+        <Row className="mb-3 align-items-center">
+          <Col className="text-end">
             <div className="d-flex justify-content-end">
               <span className={`text-muted `}>
                 Last update: {lastUpdate ?? ''}
@@ -193,11 +281,11 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
 
         {/* Histograms and controls */}
         <Row className="g-3">
-          <Col xs={12} md={6}>
+          <Col xs={12} md={6} xxl={4}>
             <div className="mb-2">
-              <h3 className="h6 fw-bold mb-1">3D Histogram</h3>
+              <h3 className="h6 fw-bold mb-1 mt-xxl-4">3D Histogram</h3>
             </div>
-            <div style={{ position: 'relative', width: '100%' }}>
+            <div style={{ position: 'relative', width: '100%', maxWidth: 'min(100%, 100vh)', margin: '0 auto' }}>
               <div
                 style={{
                   position: 'absolute',
@@ -228,9 +316,9 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
               </Col>
             </Row>
           </Col>
-          <Col xs={12} md={6}>
+          <Col xs={12} md={6} xxl={4}>
             <div className="mb-2">
-              <h3 className="h6 fw-bold mb-1">2D Histogram</h3>
+              <h3 className="h6 fw-bold mb-1 mt-xxl-4">2D Histogram</h3>
             </div>
             <ClickableImage
               endpoint={liveViewEndPoint}
@@ -265,7 +353,7 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
                 </Col>
             </Row>
             <AppOverlayTrigger placement="top" overlay={tooltips.liveview.region_selection}>
-              <Row className="mt-2">
+              <Row className="mt-3">
                 <Col>
                   <RegionSelectionInput
                     imageHeight={80}
@@ -292,83 +380,11 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
               </Col>
             </Row>
           </Col>
-        </Row>
-        {/* Display Controls */}
-        <Row className="g-3 mt-3 align-items-start">
-          <AppOverlayTrigger placement="top" overlay={tooltips.liveview.autoclip}>
-            <Col xs={12} md={4}>
-              <div className="mb-2">
-                <h3 className="h6 fw-bold mb-1">Autoclip</h3>
-              </div>
-              <FloatingLabel label="Autoclip %">
-                <EndpointInput
-                  endpoint={liveViewEndPoint}
-                  fullpath={`${imgPath}/autoclip_percent`}
-                />
-              </FloatingLabel>
-              <EndpointButton
-                endpoint={liveViewEndPoint}
-                fullpath={`${imgPath}/autoclip`}
-                value={liveViewData?.image?.autoclip ? false : true}
-                variant={liveViewData?.image?.autoclip ? 'danger' : 'primary'}
-                className="w-100 mt-2"
-              >
-                {liveViewData?.image?.autoclip ? 'Disable autoclip' : 'Enable autoclip'}
-              </EndpointButton>
-            </Col>
-          </AppOverlayTrigger>
-          <AppOverlayTrigger placement="top" overlay={tooltips.liveview.value_range}>
-            <Col xs={12} md={5}>
-              <div>
-                <MinMaxInput
-                  label="Value Range"
-                  endpoint={liveViewEndPoint}
-                  fullpath={`${imgPath}/value_range`}
-                  disabled={liveViewData?.image?.autoclip}
-                  value={liveViewData?.image?.value_range ?? [0, 1000]}
-                />
-              </div>
-              <Row className="g-2 mt-1">
-                <Col xs={6}>
-                  <EndpointButton
-                    endpoint={liveViewEndPoint}
-                    fullpath={`${imgPath}/value_range`}
-                    value={[]}
-                    variant='outline-primary'
-                    className="w-100"
-                    disabled={liveViewData?.image?.autoclip}
-                  >
-                    Reset Value Range
-                  </EndpointButton>
-                </Col>
-                <Col xs={6} className="d-flex align-items-center">
-                  <EndpointCheckbox
-                    endpoint={liveViewEndPoint}
-                    fullpath={`${imgPath}/use_log_scaling`}
-                    label="Use Log Scaling"
-                  />
-                </Col>
-              </Row>
-            </Col>
-          </AppOverlayTrigger>
-          <Col xs={12} md={3}>
-            <div className="mb-2">
-              <h3 className="h6 fw-bold mb-1">Colourmap</h3>
-            </div>
-            <FloatingLabel label="Colourmap">
-              <EndpointSelect
-                endpoint={liveViewEndPoint}
-                fullpath={`${imgPath}/colour`}
-              >
-                {(colour_metadata?.allowed_values || ['?']).map((effect: string, index: number) => (
-                  <option key={index} value={effect}>
-                    {effect}
-                  </option>
-                ))}
-              </EndpointSelect>
-            </FloatingLabel>
+          <Col xs={12} xxl={4} className="d-none d-xxl-flex flex-column">
+            {renderDisplayControls(true)}
           </Col>
         </Row>
+        {renderDisplayControls(false)}
       </Container>
     </TitleCard>
 
