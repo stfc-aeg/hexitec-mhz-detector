@@ -53,7 +53,7 @@ function App() {
             'Acquisition', 
             'Live View',
             'Sequencer',
-            'LOKI Extras'
+            'Additional Detector Settings'
           ]}
         >
           <Configuration endpoint_url={endpoint_url} />

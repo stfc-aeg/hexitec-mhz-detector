@@ -78,7 +78,7 @@ export default function DetectorControls({ proxyEndpoint, acquisitionEndpoint, i
                 disabled={hardwareBusy || lokiRebootInProgress}
                 onClick={() => setPendingAction('loki')}
               >
-                {lokiRebootInProgress ? 'Reinitializing LOKI ASIC...' : 'Reinitialize Detector ASIC'}
+                {lokiRebootInProgress ? 'Reinitializing Detector ASIC...' : 'Reinitialize Detector ASIC'}
               </Button>
             </Col>
           </Row>
@@ -87,7 +87,7 @@ export default function DetectorControls({ proxyEndpoint, acquisitionEndpoint, i
               <div>
                 {pendingAction === 'readout'
                   ? 'This resets the readout data path. The monitor will start an automatic recovery process.'
-                  : 'This reruns LOKI ASIC initialisation, halting data. This will trigger the monitor.'}
+                  : 'This reruns detector ASIC initialization, halting data. This will trigger the monitor.'}
               </div>
               <div className="d-flex justify-content-end gap-2 mt-3">
                 <Button variant="secondary" onClick={() => setPendingAction(null)}>

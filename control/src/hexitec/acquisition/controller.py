@@ -35,10 +35,16 @@ class AcquisitionError(BaseError):
 class AcquisitionController(BaseController):
     """Controller for 3D histogram live data visualization."""
 
+    STARTUP_ERROR = "Startup failed, check Odin control configuration."
+
     def __init__(self, options):
         """Initialise the AcquisitionController object."""
 
         self.options = options
+        self.startup_error = ""
+        self.param_tree = ParameterTree({
+            "startup_error": (lambda: self.startup_error, None)
+        })
 
         self.is_hardware_available = bool(int(options.get('is_hardware_available', 0)))
         self.bin_mode = options.get('default_bin_mode', 'histogram_1024')
@@ -51,6 +57,7 @@ class AcquisitionController(BaseController):
         into the running application.
         :param adapters: dictionary of adapter instances keyed by name
         """
+        self.startup_error = ""
         try:
             # Verify all required adapters are present
             required_adapters = ['histogram', 'liveview', 'munir', 'proxy', 'hexitec', 'readout', 'config']
@@ -91,12 +98,20 @@ class AcquisitionController(BaseController):
             default_filename = self.options.get('default_filename', 'mhz_acquisition')
             icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/file_path", default_filepath)
             icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/file_name", default_filename)
+        except Exception as e:
+            self.startup_error = self.STARTUP_ERROR
+            logging.exception("Acquisition startup failed: %s", e)
+            return
 
-            # Provide adapters to sub-processess
+        # Provide adapters to sub-processess
+        try:
             self.configuration = Configuration(
                 adapters, self.munir_subsystem, AcquisitionError, self.is_hardware_available
             )
-            self.state = State(adapters, self.munir_subsystem, AcquisitionError, default_filepath, default_filename)
+            self.state = State(
+                adapters, self.munir_subsystem, AcquisitionError,
+                default_filepath, default_filename
+            )
 
             self.state._register_configuration(configuration=self.configuration)
             self.configuration._register_state(state=self.state)
@@ -108,10 +123,11 @@ class AcquisitionController(BaseController):
             icc_set(self.histogrammer, "device/connect", True)
             icc_set(self.histogrammer, "udp/setup", True)
 
-            # self._handle_default_settings()
             self._build_tree()
         except Exception as e:
-            logging.error(f"Error initializing AcquisitionController: {e}")
+            self.startup_error = self.STARTUP_ERROR
+            logging.exception("Acquisition startup failed: %s", e)
+
 
     def _build_tree(self):
         """Build the parameter tree for the acquisition controller."""
@@ -119,7 +135,8 @@ class AcquisitionController(BaseController):
         state_tree = self.state.tree
         self.param_tree = ParameterTree({
             'config': config_tree,
-            'state': state_tree
+            'state': state_tree,
+            'startup_error': (lambda: self.startup_error, None)
         })
 
     def get(self, path, with_metadata=False):
@@ -132,6 +149,8 @@ class AcquisitionController(BaseController):
 
     def set(self, path, data):
         """Set parameter data in controller."""
+        if self.startup_error:
+            raise AcquisitionError(self.startup_error)
         try:
             self.param_tree.set(path, data)
         except ParameterTreeError as error:
@@ -141,6 +160,8 @@ class AcquisitionController(BaseController):
     def cleanup(self):
         """Clean up controller resources."""
         logging.debug("Cleaning up AcquisitionController")
+        if not hasattr(self, "state"):
+            return
         # Stop background task
         self.state.acquisition_progress_task_enable = False
         self.state.single_frame_preview_progress_enable = False

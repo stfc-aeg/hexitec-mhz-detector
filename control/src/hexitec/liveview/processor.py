@@ -4,6 +4,7 @@ import blosc
 import base64
 import zmq
 from multiprocessing import Process, Queue, Pipe
+from queue import Empty
 import logging
 from tornado.escape import json_decode
 from odin_data.control.ipc_channel import IpcChannel
@@ -232,11 +233,14 @@ class HistogramLiveViewProcessor:
             # Encode histogram image
             encoded_hist, buffer_hist = cv2.imencode('.jpg', histData, flags)
             if not encoded_2d or not encoded_hist:
-                raise ValueError("Could not encode liveview preview images")
+                logging.error("Could not encode liveview preview images.")
             
             # Queue both images
-            while not self.image_queue.empty():
-                self.image_queue.get()
+            try:
+                while True:
+                    self.image_queue.get_nowait()
+            except Empty:
+                pass
             self.image_queue.put({
                 'counts': np.array(buffer_2d).tobytes(),
                 'histogram': np.array(buffer_hist).tobytes()
@@ -309,9 +313,11 @@ class HistogramLiveViewProcessor:
 
     def get_image(self):
         """Get latest processed image and histograms if available."""
-        if not self.image_queue.empty():
-            data = self.image_queue.get()
+        try:
+            data = self.image_queue.get_nowait()
             self.last_valid_image = data
+        except Empty:
+            pass
         return self.last_valid_image
 
     def set_value_range(self, min_val, max_val):

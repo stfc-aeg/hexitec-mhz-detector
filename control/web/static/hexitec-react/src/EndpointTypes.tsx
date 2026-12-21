@@ -397,6 +397,7 @@ export interface AcquisitionTypes extends ParamNode{
     preview: {
       frames_per_hist: number;
       single_frame: boolean;
+      start_time: number | null;
       toggle: boolean;
     };
   };

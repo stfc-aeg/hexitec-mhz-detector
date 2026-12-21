@@ -91,20 +91,38 @@ class Monitor:
         self.readout: ReadoutProcessorAdapter = adapters["readout"].controller
 
         self.readout_status: ReadoutStatus = None
-        self.loki_status: LokiStatus = None
+        self.loki_status: LokiStatus | None = None
 
         self.loki_state_path = "loki/application/system_state"
 
         self.error: Exception = None
+        self.loki_error: str | None = None
 
     # Adapter Communication Methods, for getting system status
     def get_readout_status(self) -> ReadoutStatus:
         return icc_get(self.readout, "status")
 
-    def get_loki_status(self) -> LokiStatus:
-        stat: LokiStatus = iac_get(self.loki, self.loki_state_path)
-        stat["proxy_status"] = iac_get(self.loki, "status/loki/status_code")
+    def get_loki_status(self) -> LokiStatus | None:
+        try:
+            stat = iac_get(self.loki, self.loki_state_path)
+            if not isinstance(stat, dict):
+                self.loki_error = "LOKI returned an invalid system state"
+                return None
+            proxy_status = iac_get(self.loki, "status/loki/status_code")
+        except IACError as error:
+            self.loki_error = str(error)
+            return None
 
+        if not isinstance(proxy_status, int):
+            self.loki_error = "LOKI returned an invalid proxy status"
+            return None
+
+        if not {"POWER_BOARD_INIT", "COB_INIT", "ASIC_INIT"}.issubset(stat):
+            self.loki_error = "LOKI system state is missing initialization fields"
+            return None
+
+        stat["proxy_status"] = proxy_status
+        self.loki_error = None
         return stat
 
     def clear_counters(self):
@@ -125,18 +143,24 @@ class Monitor:
                 and self.readout_status["cmac"]["cmac_1_lane_up"])
 
     def is_loki_power_board(self):
-        return self.loki_status["POWER_BOARD_INIT"]
+        return self.loki_status is not None and self.loki_status["POWER_BOARD_INIT"]
 
     def is_loki_cob(self):
-        return self.loki_status["COB_INIT"]
+        return self.loki_status is not None and self.loki_status["COB_INIT"]
 
     def is_loki_asic(self):
-        return self.loki_status["ASIC_INIT"]
+        return self.loki_status is not None and self.loki_status["ASIC_INIT"]
 
     def is_loki_up(self) -> bool:
         return all([self.is_loki_power_board(),
                    self.is_loki_asic(),
                    self.is_loki_cob()])
+
+    def is_loki_disconnected(self):
+        return (
+            self.loki_status is None
+            or not 200 <= self.loki_status["proxy_status"] < 300
+        )
 
     def is_error(self):
         return self.error is not None
@@ -159,13 +183,27 @@ class Monitor:
         try:
             self.readout_status = self.get_readout_status()
             self.loki_status = self.get_loki_status()
-        except IACError:
+        except (IACError, ICCError) as error:
             logging.error("Unable to read status at initialisation")
-            self.error = StateMachineException("Unable to read status at initialisation")
+            self.error = StateMachineException(
+                f"Unable to read status at initialisation: {error}"
+            )
 
     def on_enter_monitoring(self):
         logging.info("Monitoring Loop Started")
         self.timeout = 0
+
+    def on_enter_loki_disconnected(self):
+        if self.loki_status is None:
+            logging.error(
+                "Unable to read LOKI status; retrying the connection: %s",
+                self.loki_error
+            )
+        else:
+            logging.error(
+                "LOKI proxy reports HTTP status %s; retrying the connection",
+                self.loki_status["proxy_status"]
+            )
 
     def on_monitor(self, source: State):
         """On Transition: monitoring -> monitoring,
@@ -175,13 +213,13 @@ class Monitor:
         try:
             self.readout_status = self.get_readout_status()
             self.loki_status = self.get_loki_status()
-        except IACError:
-            self.error = StateMachineException("Unable to read status whilst Monitoring")
-
-        if not 200 <= self.loki_status["proxy_status"] < 300:
-            # proxy is showing an error Status Code. We should error out
+        except (IACError, ICCError) as error:
             self.error = StateMachineException(
-                "Loki Proxy Error. HTTP Code: ({})".format(self.loki_status["proxy_status"]))
+                f"Unable to read status whilst Monitoring: {error}"
+            )
+
+    def on_retry_loki(self):
+        self.loki_status = self.get_loki_status()
 
     def on_enter_resetting(self, event: str, source: State):
         """Log a reset event before starting the reset process"""
@@ -200,6 +238,9 @@ class Monitor:
 
                 self.readout_status = self.get_readout_status()
                 self.loki_status = self.get_loki_status()
+
+                if self.is_loki_disconnected():
+                    return
 
                 if not self.is_loki_up():
                     monitoring_reason = "Loki Board Failed"
@@ -251,7 +292,8 @@ class Monitor:
             logging.debug("Loki ASIC Init command sent")
             self.readout_status = self.get_readout_status()
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
         logging.info("Waiting for Channel to come back")
 
@@ -296,7 +338,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "PWR_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_enter_loki_cob_init(self):
         """Init Loki COB"""
@@ -304,7 +347,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "COB_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_enter_loki_asic_init(self):
         """Init Loki Asic"""
@@ -312,7 +356,8 @@ class Monitor:
         try:
             iac_set(self.loki, self.loki_state_path, {"ENABLE_STATE": "ASIC_DONE"})
         except IACError as err:
-            self.error = err
+            self.loki_status = None
+            self.loki_error = str(err)
 
     def on_wait_loki(self):
         """Check Loki Status while waiting for reset steps"""
@@ -347,6 +392,7 @@ class MonitorControl(StateMachine):
     loki_power_init = State("Loki Power Init")
     loki_cob_init = State("Loki COB Init")
     loki_asic_init = State("Loki ASIC Init")
+    loki_disconnected = State("No LOKI Connection")
 
     delay_asic = State("Delay ASIC")
     delay_reactivate = State("Delay Reactivation")
@@ -358,14 +404,28 @@ class MonitorControl(StateMachine):
 
     # Monitoring Loop
     monitor = (
-        initialising.to(monitoring, unless="is_error")
-        | monitoring.to(monitoring, internal=True, unless="is_error", cond="is_running")
+        initialising.to(loki_disconnected,
+                        cond="is_loki_disconnected", unless="is_error")
+        | initialising.to(monitoring, unless="is_error or is_loki_disconnected")
+        | monitoring.to(loki_disconnected,
+                        cond="is_loki_disconnected", unless="is_error")
+        | monitoring.to(monitoring, internal=True, unless="is_error or is_loki_disconnected",
+                        cond="is_running")
         | error.to(monitoring)
+    )
+
+    # Keep retrying LOKI while disconnected; a successful read returns to monitoring.
+    retry_loki = (
+        loki_disconnected.to(monitoring,
+                             cond="!is_loki_disconnected", unless="is_error")
+        | loki_disconnected.to(loki_disconnected, internal=True,
+                               cond="is_loki_disconnected", unless="is_error")
     )
 
     # branch to pick which reset step to begin
     start_reset = (
-        resetting.to(waiting_for_lanes,
+        resetting.to(loki_disconnected, cond="is_loki_disconnected")
+        | resetting.to(waiting_for_lanes,
                      cond="is_loki_up", unless="is_max_attempts or is_error")
         | resetting.to(loki_power_init,
                        cond="!is_loki_power_board", unless="is_max_attempts or is_error")
@@ -387,7 +447,9 @@ class MonitorControl(StateMachine):
 
     # Resetting Steps. Loops included for waiting.
     wait = (
-        waiting_for_lanes.to(waiting_for_lanes, internal=True,
+        waiting_for_channels.to(loki_disconnected,
+                                cond="is_loki_disconnected", unless="is_error")
+        | waiting_for_lanes.to(waiting_for_lanes, internal=True,
                              cond=["!is_timeout", "!is_lane_up"], unless="is_error")
         | waiting_for_lanes.to(delay_asic,
                                cond="is_lane_up", unless="is_error")
@@ -413,7 +475,10 @@ class MonitorControl(StateMachine):
     )
 
     wait_loki = (
-        loki_power_init.to(loki_power_init, internal=True,
+        loki_power_init.to(loki_disconnected, cond="is_loki_disconnected")
+        | loki_cob_init.to(loki_disconnected, cond="is_loki_disconnected")
+        | loki_asic_init.to(loki_disconnected, cond="is_loki_disconnected")
+        | loki_power_init.to(loki_power_init, internal=True,
                            cond=["!is_loki_power_board", "!is_timeout"], unless="is_error")
         | loki_power_init.to(loki_cob_init, cond="is_loki_power_board", unless="is_error")
         | loki_cob_init.to(loki_cob_init, internal=True,
@@ -486,6 +551,11 @@ class StateMonitor:
             else:
                 self.run_monitor(False)
 
+        except (IACError, ICCError) as err:
+            self.monitor.error = StateMachineException(
+                f"Adapter communication failed: {err}"
+            )
+            logging.error("State machine adapter communication failed: %s", err)
         except TransitionNotAllowed as err:
             logging.error("Error trying to run State Machine: %s", err)
 

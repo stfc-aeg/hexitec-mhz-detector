@@ -1,5 +1,5 @@
 import type { AdapterEndpoint, ParamNode } from '@dssg/odin-react';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 
 type Point = [number, number];
 type Region2D = [[number, number], [number, number]];
@@ -35,26 +35,45 @@ export function ClickableImage(props: ClickableImageProps) {
   const [startPoint, setStartPoint] = useState<Point | null>(null);
   const [endPoint, setEndPoint] = useState<Point | null>(null);
   const [points, setPoints] = useState<Point[]>([]);
+  const canvasRef = useRef<SVGSVGElement | null>(null);
+  const endpointRef = useRef(endpoint);
+  endpointRef.current = endpoint;
 
   // this state and the region prop allow an optional external control of the drawn rectangle
   const [isInteracting, setIsInteracting] = useState(false);
   
-  const refreshImage = useCallback(() => {
-    endpoint.get<Blob>(imgPath, { responseType: "blob" })
-      .then((result) => {
-        if (imgData) { URL.revokeObjectURL(imgData); }
-        const img_url = URL.createObjectURL(result);
-        changeImgData(img_url);
-      }).catch((error) => {
-        console.error("IMAGE GET FAILED: ", error);
-        changeImgData("");
-      })
-  }, [endpoint]);
+  useEffect(() => {
+    let active = true;
+    let timerId: number | undefined;
+
+    const refreshImage = async () => {
+      try {
+        const result = await endpointRef.current.get<Blob>(
+          `${imgPath}`,
+          { responseType: "blob" }
+        );
+        if (!active) return;
+        changeImgData(URL.createObjectURL(result));
+      } catch (error) {
+        if (active) console.error("IMAGE GET FAILED: ", error);
+      }
+
+      if (active) {
+        timerId = window.setTimeout(() => { void refreshImage(); }, 1000);
+      }
+    };
+
+    void refreshImage();
+    return () => {
+      active = false;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [imgPath]);
 
   useEffect(() => {
-    const timer_id = setInterval(refreshImage, 950);
-    return () => clearInterval(timer_id);
-  }, [refreshImage]);
+    if (!imgData) return;
+    return () => URL.revokeObjectURL(imgData);
+  }, [imgData]);
 
   const getPoint = useCallback((e: React.MouseEvent<HTMLImageElement>): Point => {
     const bounds = e.currentTarget.getBoundingClientRect();
@@ -71,7 +90,7 @@ export function ClickableImage(props: ClickableImageProps) {
       return;
     }
 
-    const canvas = document.getElementById('canvas') as HTMLElement | null;
+    const canvas = canvasRef.current;
     if (!canvas) return;
 
     const width = canvas.clientWidth;
@@ -126,7 +145,7 @@ export function ClickableImage(props: ClickableImageProps) {
 
   const calculateRectangle = useCallback(() => {
     if (!startPoint || !endPoint) return;
-    const canvas = document.getElementById('canvas') as HTMLElement | null;
+    const canvas = canvasRef.current;
     if (!canvas) return;
     
     const width = canvas.clientWidth;
@@ -204,7 +223,7 @@ export function ClickableImage(props: ClickableImageProps) {
     if (!startPoint || !endPoint) return;
     
     calculateRectangle();
-    const canvas = document.getElementById('canvas') as HTMLElement | null;
+    const canvas = canvasRef.current;
     if (!canvas) return;
     
     const width = canvas.clientWidth;
@@ -268,7 +287,7 @@ export function ClickableImage(props: ClickableImageProps) {
         alt="Detector view"
       />
       <svg
-        id="canvas"
+        ref={canvasRef}
         style={{
           position: 'absolute',
           top: 0,

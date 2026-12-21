@@ -41,7 +41,7 @@
     "negative_dynamic_range": "high",
     "global_h5_filename": "",
     "global_h5_load": null,
-    "bad_pixel_mask_filename": "badPixel_test.txt",
+    "bad_pixel_mask_filename": "",
     "bad_pixel_mask_load": null,
     "bad_pixel_threshold_filename": "",
     "bad_pixel_threshold_load": null,

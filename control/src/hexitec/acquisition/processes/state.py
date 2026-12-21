@@ -28,6 +28,7 @@ class State():
 
         # Are we in 'preview' mode - i.e. liveview without data capture
         self.is_previewing = False
+        self.preview_start_time = None
         self.was_previewing = False
         self.preview_frames_per_hist = 1000000
         self.is_acquiring = False
@@ -38,6 +39,7 @@ class State():
 
         self.timeframe_target = 1
         self.acquisition_progress_task_enable = False
+        self.acquisition_progress_generation = 0
         self.acquisition_progress_task_interval = 0.25
         self.acquisition_timeframe_progress = 0.0
         self.timeframes_written = 0
@@ -67,6 +69,7 @@ class State():
             },
             'preview': {
                 'toggle': (lambda: self.is_previewing, self.toggle_preview),
+                'start_time': (lambda: self.preview_start_time, None),
                 'frames_per_hist': (lambda: self.preview_frames_per_hist, self.set_preview_frames_per_hist),
                 'single_frame': (lambda: self.enable_single_frame_preview, self.toggle_single_frame_preview)
             },
@@ -163,8 +166,7 @@ class State():
             logging.warning("Cannot enable preview mode while acquiring. Please stop acquisition first.")
             return
 
-        self.is_previewing = bool(toggle)
-        if self.is_previewing:
+        if toggle:
             self._start_preview()
         else:
             self._stop_preview()
@@ -199,6 +201,9 @@ class State():
         icc_set(self.histogrammer, "acquisition/frames_per_histogram", self.preview_frames_per_hist)
         icc_set(self.histogrammer, "acquisition/run", True)
 
+        self.is_previewing = True
+        self.preview_start_time = time.time()
+
         # Function to wait for the frame to be written, then stop the preview
         if self.enable_single_frame_preview:
             self.single_frame_preview_progress_enable = True
@@ -211,8 +216,6 @@ class State():
         if expected_generation is not None and expected_generation != self.single_frame_preview_generation:
             return
 
-        self.single_frame_preview_generation += 1
-        self.is_previewing = False
         self.single_frame_preview_progress_enable = False
         icc_set(self.histogrammer, "acquisition/run", False)
         # Reset settings
@@ -220,6 +223,9 @@ class State():
         icc_set(self.histogrammer, "acquisition/frames_per_histogram", self.configuration.frames_per_timeframe)
         icc_set(self.histogrammer, "acquisition/num_histograms", self.configuration.number_of_timeframes)
         icc_set(self.munir, f"subsystems/{self.munir_subsystem}", {"stop_execute": True})
+        self.single_frame_preview_generation += 1
+        self.is_previewing = False
+        self.preview_start_time = None
 
     def set_preview_frames_per_hist(self, frames):
         """Set the number of frames per histogram for preview mode.
@@ -243,6 +249,7 @@ class State():
             self._stop_acquisition()
 
     def _start_acquisition(self):
+        """Start an acquisition, attempt configuration, and begin the progress task."""
         # First, check if acquisition can work with data rate
         data_rate = self.configuration.calculate_estimated_data_rate()
         if data_rate >= 12.5:
@@ -251,101 +258,76 @@ class State():
                 )
             return
 
-        if self.configuration.device == "hardware":
-            icc_set(self.readout, "trigger/enable", True)
-            icc_set(self.histogrammer, "acquisition/mode", self.configuration.device)
-            icc_set(self.readout, "status/counter_resets/time_frame_counter_rst", True)
-            icc_set(self.readout, "status/counter_resets/time_frame_counter_rst", False)
-        else:
-            icc_set(self.histogrammer, "acquisition/mode", self.configuration.device)
-
         if self.freerun:
-            self.timeframe_target = 0
+            timeframe_target = 0
         else:
-            self.timeframe_target = self.configuration.number_of_timeframes * self.configuration.number_of_files
+            timeframe_target = self.configuration.number_of_timeframes * self.configuration.number_of_files
 
-        self.is_acquiring = True
-        self.acquisition_timeframe_progress = 0
-        self.acquisition_frame_progress = 0
-
-        if self.is_previewing:
-            self.toggle_preview(False)
-            self.is_previewing = False
-            self.was_previewing = True
-
-        # Check modes are compatible
         try:
-            num_bins = icc_get(self.histogrammer, "config/hist_format/num_bins")
-            num_bins = "histogram_" + str(num_bins)
-            munir_mode = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
-            munir_mode = str(munir_mode[0].get("HexitecMhz", {}).get("mode", ""))
-            logging.warning(f"Checking modes before acquisition: histogrammer num_bins={num_bins}, munir mode={munir_mode}")
-            # munir_mode = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status/HexitecMhz/mode")
-        except Exception as error:
-            logging.error(f"Error checking modes before acquisition: {error}")
-            raise self.AcquisitionError(f"Error checking modes before acquisition: {error}")
-        if num_bins != munir_mode:
-            logging.warning(f"Histogrammer num_bins {num_bins} does not match munir mode {munir_mode}. Changing bin modes to match histogrammer.")
-            self.configuration.change_bin_mode(num_bins)
-            while icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status/HexitecMhz/mode") != num_bins:
-                logging.warning(f"Waiting for odin data to reconfigure to new bin mode...")
-                time.sleep(0.5)
+            if self.configuration.device == "hardware":
+                icc_set(self.readout, "trigger/enable", True)
+                icc_set(self.histogrammer, "acquisition/mode", self.configuration.device)
+                icc_set(self.readout, "status/counter_resets/time_frame_counter_rst", True)
+                icc_set(self.readout, "status/counter_resets/time_frame_counter_rst", False)
+            else:
+                icc_set(self.histogrammer, "acquisition/mode", self.configuration.device)
 
-        # Timestamp
-        if self.file_timestamp:
-            # Filename is set in munir in set_file_name but local ref is used here
-            # Pulling name from munir can cause timestamp to be added multiple times if the
-            # name is not changed between acquisitions.
-            filename = self.file_name
-            stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-            filename = filename + "_" + stamp
-            # self.file_name = filename
-            icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/file_name", filename)
+            # Timestamp
+            if self.file_timestamp:
+                filename = self.file_name
+                stamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
+                filename = filename + "_" + stamp
+                icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/file_name", filename)
 
-        # For liveview occupancy
-        icc_set(self.liveview, "histview/mhz/image/frames_per_histogram", self.configuration.frames_per_timeframe)
+            # For liveview occupancy
+            icc_set(self.liveview, "histview/mhz/image/frames_per_histogram", self.configuration.frames_per_timeframe)
 
-        # The target is number_of_timeframes * number_of_files
-        # If number_of_files is 1, this gives you 1 file. Otherwise, you get number_of_files files
-        if (self.freerun and not self.configuration.enable_multiple_files):
-            frames_per_block = 1_000_000_000
-            # Arbitrarily high number for freerun without many files
-        else:
-            frames_per_block = self.configuration.number_of_timeframes
-        file_writer_config = {
-            "hdf": {
-                "process": {
-                    "frames_per_block": frames_per_block,
-                    "blocks_per_file": 1,
+            if self.freerun and not self.configuration.enable_multiple_files:
+                frames_per_block = 1_000_000_000
+            else:
+                frames_per_block = self.configuration.number_of_timeframes
+            file_writer_config = {
+                "hdf": {
+                    "process": {
+                        "frames_per_block":frames_per_block,
+                        "blocks_per_file": 1,
+                    }
                 }
             }
-        }
-        response = self.munir_odindata_controller.set_config(file_writer_config)
-        if response.get("msg_type") != IpcMessage.ACK:
-            self.is_acquiring = False
-            raise self.AcquisitionError(f"Could not configure HDF file splitting: {response}")
+            response = self.munir_odindata_controller.set_config(file_writer_config)
+            if response.get("msg_type") != IpcMessage.ACK:
+                raise self.AcquisitionError(f"Could not configure HDF file splitting: {response}")
 
-        # Targets
-        icc_set(self.histogrammer, "acquisition/num_histograms", self.timeframe_target)
-        icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/num_frames", self.timeframe_target)
+            # Targets
+            icc_set(self.histogrammer, "acquisition/num_histograms", timeframe_target)
+            icc_set(self.munir, f"subsystems/{self.munir_subsystem}/args/num_frames", timeframe_target)
 
-        # Start listening for data
-        icc_set(self.munir, "execute", {self.munir_subsystem: True})
-        icc_set(self.histogrammer, "acquisition/run", True)
-        
-        # Initial frame count for progress tracking
-        self.acquisition_start_time = time.time()
-        self.initial_frame_count = icc_get(self.readout, "status/frame_number")
-        self.total_acquisition_frame_target = self.configuration.frames_per_timeframe * self.timeframe_target
+            # Start listening for data
+            icc_set(self.munir, "execute", {self.munir_subsystem: True})
+            icc_set(self.histogrammer, "acquisition/run", True)
 
-        # This task runs in the thread execution pool
-        self.acquisition_progress_task_enable = True
-        self.acquisition_progress_task()
+            initial_frame_count = icc_get(self.readout, "status/frame_number")
+            total_frame_target = self.configuration.frames_per_timeframe * timeframe_target
+
+            self.timeframe_target = timeframe_target
+            self.initial_frame_count = initial_frame_count
+            self.total_acquisition_frame_target = total_frame_target
+            self.acquisition_timeframe_progress = 0
+            self.acquisition_frame_progress = 0
+            self.acquisition_start_time = time.time()
+            self.acquisition_progress_generation += 1
+            generation = self.acquisition_progress_generation
+            self.acquisition_progress_task_enable = True
+            self.is_acquiring = True
+            self.acquisition_progress_task(generation)
+        except Exception:
+            self._clear_acquisition_state()
+            self._best_effort_stop_acquisition()
+            raise
 
     def _stop_acquisition(self):
-        self.acquisition_progress_task_enable = False  # Stopping manually also must stop background
-        self.is_acquiring = False
-        self.acquisition_start_time = None
+        """Stop an acquisition that is in progress or done."""
+        self._clear_acquisition_state()
 
         # Back to software for the purpose of previewing
         icc_set(self.readout, "trigger/enable", False)
@@ -360,41 +342,72 @@ class State():
         if self.was_previewing:
             self.toggle_preview(True)
 
+    def _clear_acquisition_state(self):
+        """Clear the acquisition state variables."""
+        self.acquisition_progress_generation += 1
+        self.acquisition_progress_task_enable = False
+        self.is_acquiring = False
+        self.acquisition_start_time = None
+
+    def _best_effort_stop_acquisition(self):
+        commands = (
+            (self.readout, "trigger/enable", False),
+            (self.readout, "status/counter_resets/time_frame_counter_rst", True),
+            (self.readout, "status/counter_resets/time_frame_counter_rst", False),
+            (self.liveview, "histview/mhz/image/frames_per_histogram", -1),
+            (self.histogrammer, "acquisition/run", False),
+            (self.munir, f"subsystems/{self.munir_subsystem}/stop_execute", False),
+        )
+        for adapter, path, value in commands:
+            try:
+                icc_set(adapter, path, value)
+            except Exception:
+                logging.exception("Failed acquisition cleanup command for %s", path)
+
     @run_on_executor
-    def acquisition_progress_task(self):
-        while self.acquisition_progress_task_enable:
-            # Frame count progress
-            frame_count = icc_get(self.readout, "status/frame_number")
-            self.acquisition_frame_count = frame_count - self.initial_frame_count
-            if self.timeframe_target > 0:
-                self.acquisition_frame_progress = min(round((self.acquisition_frame_count / self.total_acquisition_frame_target) * 100, 2), 100)
-            else:
-                self.acquisition_frame_progress = 0
+    def acquisition_progress_task(self, generation):
+        try:
+            while (
+                self.acquisition_progress_task_enable
+                and generation == self.acquisition_progress_generation
+            ):
+                # Frame count progress
+                frame_count = icc_get(self.readout, "status/frame_number")
+                self.acquisition_frame_count = frame_count - self.initial_frame_count
+                if self.timeframe_target > 0:
+                    self.acquisition_frame_progress = min(round((self.acquisition_frame_count / self.total_acquisition_frame_target) * 100, 2), 100)
+                else:
+                    self.acquisition_frame_progress = 0
 
-            # Timeframe progress
-            munir_status = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
-            timeframes_received = munir_status[0].get("hdf", {}).get("frames_written", 0)
+                # Timeframe progress
+                munir_status = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
+                timeframes_received = munir_status[0].get("hdf", {}).get("frames_written", 0)
 
-            self.timeframes_written = timeframes_received
+                self.timeframes_written = timeframes_received
 
-            # For endless acquisitions, does not matter if acquisition progress ever changes
-            if self.timeframe_target > 0:
-                self.acquisition_timeframe_progress = round((self.timeframes_written / self.timeframe_target) * 100, 2)
-            else:
-                self.acquisition_timeframe_progress = 0
+                if self.timeframe_target > 0:
+                    self.acquisition_timeframe_progress = round((self.timeframes_written / self.timeframe_target) * 100, 2)
+                else:
+                    self.acquisition_timeframe_progress = 0
 
-            if self.acquisition_timeframe_progress >= 100:
-                # Force a wait of ~1 frame's worth of time to ensure synchronicity
-                wait = self.configuration.frames_per_timeframe / 1_000_000
-                wait = 5 if wait > 5 else wait  # Upper limit on the wait
-                time.sleep(wait)
-                # Acquisition complete, disable this task and stop the acquisition
+                if self.acquisition_timeframe_progress >= 100:
+                    wait = self.configuration.frames_per_timeframe / 1_000_000
+                    wait = 5 if wait > 5 else wait
+                    time.sleep(wait)
+                    if generation == self.acquisition_progress_generation:
+                        self._stop_acquisition()
+                    break
+
+                time.sleep(self.acquisition_progress_task_interval)
+        except Exception:
+            if generation == self.acquisition_progress_generation:
+                logging.exception("Acquisition progress monitoring failed; stopping acquisition.")
+                self._clear_acquisition_state()
+                self._best_effort_stop_acquisition()
+        finally:
+            if generation == self.acquisition_progress_generation:
                 self.acquisition_progress_task_enable = False
-                self._stop_acquisition()
-
-            time.sleep(self.acquisition_progress_task_interval)
-        
-        logging.debug("Stopping acquisition progress background task.")
+            logging.debug("Stopping acquisition progress background task.")
 
     @run_on_executor
     def _stop_single_frame_preview(self, preview_generation, starting_frame_count):

@@ -271,9 +271,18 @@ class Configuration():
 
     def _sync_bin_mode(self):
         munir_num_bins = icc_get(self.munir, f"subsystems/{self.munir_subsystem}/frame_procs/status")
-        mode = str(munir_num_bins[0].get('HexitecMhz', {}).get('mode', ''))
+        if not isinstance(munir_num_bins, list) or not munir_num_bins:
+            return False
 
-        if not mode:
+        process_status = munir_num_bins[0]
+        if not isinstance(process_status, dict):
+            return False
+        hexitec_status = process_status.get('HexitecMhz')
+        if not isinstance(hexitec_status, dict):
+            return False
+        mode = hexitec_status.get('mode')
+
+        if not isinstance(mode, str) or not mode:
             return False
 
         hist_num_bins = f"histogram_{icc_get(self.histogrammer, 'config/hist_format/num_bins')}"
@@ -284,19 +293,24 @@ class Configuration():
         return True
 
     def _retry_sync_bin_mode(self, attempts_left=5):
-        if self._sync_bin_mode():
-            logging.info(f"Initial bin mode synchronised from munir.")
-            return
+        try:
+            if self._sync_bin_mode():
+                logging.info("Initial bin mode synchronised from munir.")
+                return
+        except ICCError as error:
+            logging.warning("Unable to synchronize the initial bin mode: %s", error)
+        except Exception:
+            logging.exception("Unexpected error while synchronizing the initial bin mode.")
 
         if attempts_left <= 1:
-            logging.error(f"Failed to determine Munir mode after 5 attempts.")
+            logging.error("Failed to determine the initial bin mode after 5 attempts.")
             return
 
-        logging.debug(
-            f"Munir not ready yet, retrying ({attempts_left-1} attempts remaining.)"
+        logging.warning(
+            "Initial bin mode is not available; retrying (%s attempts remaining).",
+            attempts_left - 1
         )
-
         IOLoop.current().call_later(
             1.0,
-            lambda: self._retry_sync_bin_mode(attempts_left-1)
+            lambda: self._retry_sync_bin_mode(attempts_left - 1)
         )
