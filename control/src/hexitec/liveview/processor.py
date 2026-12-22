@@ -53,6 +53,8 @@ class HistogramLiveViewProcessor:
 
         # Logarithmic scaling for value-range operations (autoclip and display mapping)
         self.use_log_scaling = bool(use_log_scaling)
+        self.histogram_log_scale = True
+        self.histogram_y_axis_visible = True
         # Small epsilon added before log to avoid -inf for zeros
         self.log_eps = float(log_eps)
 
@@ -71,6 +73,7 @@ class HistogramLiveViewProcessor:
         logging.debug(f"Available OpenCV colormaps: {available_colormaps}")
 
         logging.getLogger('matplotlib.font_manager').disabled = True
+        logging.getLogger('matplotlib.ticker').setLevel(logging.WARNING)
         logging.getLogger('PIL.PngImagePlugin').disabled=True
 
         self.colormap_dict = {}
@@ -213,14 +216,21 @@ class HistogramLiveViewProcessor:
             ax.plot(energy_axis, spectrum, color='blue', linewidth=1)
 
             ax.set_xlim(min_e, max_e)
-            ax.set_yscale('log')
-            ax.yaxis.set_visible(False)
+            if self.histogram_log_scale:
+                ax.set_yscale('log')
+            else:
+                ax.set_yscale('linear')
+                ax.set_ylim(bottom=0)
+            ax.yaxis.set_visible(self.histogram_y_axis_visible)
+            ax.spines['left'].set_visible(self.histogram_y_axis_visible)
+            ax.tick_params(axis='y', labelsize=10)
             ax.tick_params(axis='x', labelsize=12)
 
-            for spine in ['top', 'left', 'right']:
+            for spine in ['top', 'right']:
                 ax.spines[spine].set_visible(False)
 
-            fig.subplots_adjust(left=0.02, right=0.98, top=0.95, bottom=0.3)
+            left_margin = 0.07 if self.histogram_y_axis_visible else 0.02
+            fig.subplots_adjust(left=left_margin, right=0.98, top=0.95, bottom=0.3)
             
             # Render to image
             fig.canvas.draw()

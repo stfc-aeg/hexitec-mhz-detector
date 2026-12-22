@@ -78,6 +78,14 @@ class HistogramLiveViewController(BaseController):
                         lambda p=processor: p.use_log_scaling,
                         partial(self.toggle_log_scaling, processor=processor)
                     ),
+                    "histogram_log_scale": (
+                        lambda p=processor: p.histogram_log_scale,
+                        partial(self.set_histogram_log_scale, processor=processor)
+                    ),
+                    "histogram_y_axis_visible": (
+                        lambda p=processor: p.histogram_y_axis_visible,
+                        partial(self.set_histogram_y_axis_visible, processor=processor)
+                    ),
                     "colour": (lambda p=processor: p.colour,
                              partial(self.set_colour, processor=processor),
                              {'allowed_values': [colour for colour in processor.colormap_dict.keys()]}),
@@ -178,6 +186,18 @@ class HistogramLiveViewController(BaseController):
         """Toggle log scaling for the value range for a given processor."""
         processor.use_log_scaling = bool(enable)
         self.update_processor({"use_log_scaling": processor.use_log_scaling}, processor)
+
+    def set_histogram_log_scale(self, enable: bool, processor: HistogramLiveViewProcessor):
+        """Set logarithmic scaling for the 2D histogram's Y-axis."""
+        processor.histogram_log_scale = bool(enable)
+        self.update_processor({"histogram_log_scale": processor.histogram_log_scale}, processor)
+
+    def set_histogram_y_axis_visible(self, visible: bool, processor: HistogramLiveViewProcessor):
+        """Set visibility for the 2D histogram's Y-axis."""
+        processor.histogram_y_axis_visible = bool(visible)
+        self.update_processor(
+            {"histogram_y_axis_visible": processor.histogram_y_axis_visible}, processor
+        )
 
     def set_colour(self, colour: str, processor: HistogramLiveViewProcessor):
         """Set colormap."""

@@ -45,6 +45,8 @@ interface LiveViewTypes extends ParamNode {
           occupancy_threshold: number;
           autoclip: boolean;
           autoclip_percent: number;
+          histogram_log_scale: boolean;
+          histogram_y_axis_visible: boolean;
         };
       }
     };
@@ -103,7 +105,15 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
     };
 
     // y-axis is maximised so can be ignored
-    const [xMinNorm, xMaxNorm] = coords[0];
+    const [imageXMin, imageXMax] = coords[0];
+    const yAxisVisible = liveViewData?.image?.histogram_y_axis_visible ?? true;
+    // Keep these margins in sync with the histogram figure's subplot margins.
+    const plotLeft = yAxisVisible ? 0.07 : 0.02;
+    const plotRight = 0.02;
+    const imageToPlotX = (x: number) =>
+      Math.max(0, Math.min(1, (x - plotLeft) / (1 - plotLeft - plotRight)));
+    const xMinNorm = imageToPlotX(imageXMin);
+    const xMaxNorm = imageToPlotX(imageXMax);
     const numBins = liveViewData?.image['num_bins'];
 
     if (!numBins) return undefined;
@@ -351,6 +361,22 @@ export function HistogramLiveView({ endpoint_url, name }: HistogramLiveViewProps
                     Reset Energy Range
                   </EndpointButton>
                 </Col>
+            </Row>
+            <Row className="mt-3">
+              <Col xs={6}>
+                <EndpointCheckbox
+                  endpoint={liveViewEndPoint}
+                  fullpath={`${imgPath}/histogram_log_scale`}
+                  label="Log Y-axis"
+                />
+              </Col>
+              <Col xs={6}>
+                <EndpointCheckbox
+                  endpoint={liveViewEndPoint}
+                  fullpath={`${imgPath}/histogram_y_axis_visible`}
+                  label="Show Y-axis"
+                />
+              </Col>
             </Row>
             <AppOverlayTrigger placement="top" overlay={tooltips.liveview.region_selection}>
               <Row className="mt-3">
